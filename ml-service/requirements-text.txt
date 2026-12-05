@@ -1,0 +1,4 @@
+# Optional: T5 grammar-correction model for the message assistant (large download).
+transformers>=4.40
+torch>=2.2
+sentencepiece>=0.2
