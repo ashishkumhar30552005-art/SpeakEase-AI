@@ -1,20 +1,7 @@
-import nodemailer from 'nodemailer';
+// Sends mail through Brevo's HTTPS API.
+// Needs BREVO_API_KEY and EMAIL_USER (the sender address verified in Brevo).
+export const mailConfigured = () => !!(process.env.BREVO_API_KEY && process.env.EMAIL_USER);
 
-// Needs EMAIL_USER (Gmail address) and EMAIL_PASS (Gmail App Password) in server/.env
-export const mailConfigured = () => !!(process.env.EMAIL_USER && process.env.EMAIL_PASS);
-
-let transporter = null;
-const getTransporter = () => {
-  if (!transporter) {
-    transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-    });
-  }
-  return transporter;
-};
-
-// Stops user input (like name) from being treated as HTML
 const escapeHtml = (value) =>
   String(value)
     .replace(/&/g, '&amp;')
@@ -37,17 +24,23 @@ const page = (title, body) => `
 
 async function sendMail(to, subject, html, text) {
   if (!mailConfigured()) {
-    // Development mode: no email account set up, so print the message in the server terminal
     console.log(`\n[DEV MAIL] To: ${to}\n[DEV MAIL] ${subject}\n[DEV MAIL] ${text}\n`);
     return;
   }
-  await getTransporter().sendMail({
-    from: `"SpeakEase AI" <${process.env.EMAIL_USER}>`,
-    to,
-    subject,
-    text,
-    html,
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sender: { name: 'SpeakEase AI', email: process.env.EMAIL_USER },
+      to: [{ email: to }],
+      subject,
+      htmlContent: html,
+      textContent: text
+    }),
+    signal: AbortSignal.timeout(15000)
   });
+  if (!res.ok) throw new Error(`Brevo ${res.status}: ${await res.text()}`);
+  console.log('Brevo accepted:', res.status, await res.text());
 }
 
 export const sendOtpMail = (to, otp, purpose) => {
@@ -62,26 +55,17 @@ export const sendOtpMail = (to, otp, purpose) => {
     <div style="font-size:28px;letter-spacing:6px;font-weight:bold;text-align:center;border:1px solid #1d4ed8;border-radius:10px;padding:14px;color:#1e3a8a">${otp}</div>
     <p style="color:#43536f;font-size:13px">This code expires in 10 minutes. If you did not ask for it, ignore this email.</p>`);
 
-  const text = `${title}
-
-Your SpeakEase AI one-time code is: ${otp}
-
-This code expires in 10 minutes. If you did not ask for it, ignore this email.`;
+  const text = `${title}\n\nYour SpeakEase AI one-time code is: ${otp}\n\nThis code expires in 10 minutes. If you did not ask for it, ignore this email.`;
 
   return sendMail(to, subject, html, text);
 };
 
 export const sendWelcomeMail = (to, name) => {
-  const safeName = escapeHtml(name);
-  const html = page(`Welcome, ${safeName}!`, `
-    <p>Your SpeakEase AI account is ready. You can now use text to speech, live captions, gesture recognition, video calls and SOS.</p>
+  const html = page(`Welcome, ${escapeHtml(name)}!`, `
+    <p>Your SpeakEase AI account is ready. You can now use text to speech, live captions, gesture recognition and video calls.</p>
     <p style="color:#43536f;font-size:13px">Every voice deserves to be heard.</p>`);
 
-  const text = `Welcome, ${name}!
-
-Your SpeakEase AI account is ready. You can now use text to speech, live captions, gesture recognition, video calls and SOS.
-
-Every voice deserves to be heard.`;
+  const text = `Welcome, ${name}!\n\nYour SpeakEase AI account is ready.\n\nEvery voice deserves to be heard.`;
 
   return sendMail(to, 'Welcome to SpeakEase AI', html, text);
 };
